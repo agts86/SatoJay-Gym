@@ -22,6 +22,27 @@ const duplicateCustomer: CustomerInput = {
   trainingGoal: "同一枠予約のE2E確認",
 };
 
+test("下書きなしで入力・確認画面を開くと予約選択画面に戻る", async ({ page }) => {
+  for (const step of ["form", "confirm"]) {
+    await page.goto(`/reservation/${step}`);
+    await expect(page).toHaveURL(/\/reservation$/);
+  }
+});
+
+test("入力・確認画面を再読み込みしても予約内容を復元できる", async ({ page }) => {
+  await page.goto("/reservation");
+  await selectFirstAvailableReservation(page);
+  await page.locator("#reservation-next-button").click();
+  await expect(page).toHaveURL(/\/reservation\/form$/);
+  await page.reload();
+  await fillCustomerForm(page, duplicateCustomer);
+  await page.locator("#reservation-submit-button").click();
+  await expect(page).toHaveURL(/\/reservation\/confirm$/);
+  await page.reload();
+  await expect(page.locator("#reservation-confirm-submit-button")).toBeEnabled();
+  await expect(page.getByText(duplicateCustomer.customerEmail, { exact: false })).toBeVisible();
+});
+
 test("サンクスページはorderIdクエリを予約番号として表示できる", async ({ page }) => {
   await page.goto("/reservation/thanks?orderId=GYM-20260619-9999");
 

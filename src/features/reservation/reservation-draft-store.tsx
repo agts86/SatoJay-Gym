@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import type { AvailabilitySlotView, Prefecture, ReservationDraft, StoreSummary } from "~/shared/reservation-types";
 
 const storageKey = "satojay-reservation-draft";
 
 interface DraftContextValue {
+  restored: boolean;
   draft: Partial<ReservationDraft>;
   setPrefecture: (prefecture: Prefecture) => void;
   setStore: (store: StoreSummary) => void;
@@ -16,20 +17,40 @@ interface DraftContextValue {
 
 const DraftContext = createContext<DraftContextValue | null>(null);
 
-export function ReservationDraftProvider({ children }: { children: React.ReactNode }) {
-  const [draft, setDraft] = useState<Partial<ReservationDraft>>(readStoredDraft);
+function createDraftStore() {
+  let draft = readStoredDraft();
+  const listeners = new Set<() => void>();
 
-  useEffect(() => {
-    sessionStorage.setItem(storageKey, JSON.stringify(draft));
-  }, [draft]);
+  return {
+    getSnapshot: () => draft,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    save(next: Partial<ReservationDraft>) {
+      draft = next;
+      sessionStorage.setItem(storageKey, JSON.stringify(draft));
+      listeners.forEach((listener) => listener());
+    },
+    update(patch: Partial<ReservationDraft>) {
+      this.save({ ...draft, ...patch });
+    },
+  };
+}
+
+export function ReservationDraftProvider({ children }: { children: React.ReactNode }) {
+  const [store] = useState(createDraftStore);
+  // SSR と初回のハイドレーションでは、未復元と空の下書きを区別する。
+  const draft = useSyncExternalStore(store.subscribe, store.getSnapshot, () => null);
 
   const value: DraftContextValue = {
-    draft,
-    setPrefecture: (prefecture) => setDraft((current) => ({ ...current, prefecture, store: undefined, slot: undefined })),
-    setStore: (store) => setDraft((current) => ({ ...current, prefecture: store.prefecture, store, slot: undefined })),
-    setSlot: (slot) => setDraft((current) => ({ ...current, slot })),
-    updateCustomer: (customer) => setDraft((current) => ({ ...current, ...customer })),
-    clear: () => setDraft({}),
+    restored: draft !== null,
+    draft: draft ?? {},
+    setPrefecture: (prefecture) => store.update({ prefecture, store: undefined, slot: undefined }),
+    setStore: (selected) => store.update({ prefecture: selected.prefecture, store: selected, slot: undefined }),
+    setSlot: (slot) => store.update({ slot }),
+    updateCustomer: (customer) => store.update(customer),
+    clear: () => store.save({}),
   };
 
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;

@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { redirect, useRouter } from "next/navigation";
+import { useState } from "react";
 import type { ReservationCustomerInput } from "~/shared/reservation-schema";
 import { reservationCustomerSchema } from "~/shared/reservation-schema";
 import { scrapeIds } from "~/shared/scrape-ids";
@@ -33,17 +33,14 @@ const customerFields = [
 
 export function ReservationFormClient() {
   const router = useRouter();
-  const { draft, updateCustomer } = useReservationDraft();
+  const { restored, draft, updateCustomer } = useReservationDraft();
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  useEffect(() => {
-    if (!isDraftReadyForForm(draft)) {
-      router.replace("/reservation");
-    }
-  }, [draft, router]);
-
-  if (!isDraftReadyForForm(draft)) {
+  if (!restored) {
     return null;
+  }
+  if (!isDraftReadyForForm(draft)) {
+    redirect("/reservation");
   }
 
   return (

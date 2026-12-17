@@ -1,9 +1,10 @@
 "use client";
 
 import { ArrowLeft, Send } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useState } from "react";
+import { redirect, useRouter } from "next/navigation";
+import { useActionState, useState } from "react";
 import { submitBooking, type ActionState } from "~/server/actions";
+import type { ReservationDraft } from "~/shared/reservation-types";
 import { scrapeIds } from "~/shared/scrape-ids";
 import { ReservationSummary } from "./reservation-summary";
 import { isDraftReadyForConfirm, useReservationDraft } from "./reservation-draft-store";
@@ -11,34 +12,28 @@ import { isDraftReadyForConfirm, useReservationDraft } from "./reservation-draft
 const initialState: ActionState = { ok: false, message: "" };
 
 export function ReservationConfirmClient() {
-  const router = useRouter();
-  const { draft } = useReservationDraft();
-  const [state, action, pending] = useActionState(submitBooking, initialState);
-  const [submissionToken, setSubmissionToken] = useState("");
-
-  useEffect(() => {
-    if (!isDraftReadyForConfirm(draft)) {
-      router.replace("/reservation");
-    }
-  }, [draft, router]);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setSubmissionToken(createSubmissionToken());
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, []);
-
-  useEffect(() => {
-    if (state.ok && state.bookingNumber) {
-      sessionStorage.setItem("satojay-last-booking-number", state.bookingNumber);
-      router.push("/reservation/thanks");
-    }
-  }, [router, state]);
-
-  if (!isDraftReadyForConfirm(draft)) {
+  const { restored, draft } = useReservationDraft();
+  if (!restored) {
     return null;
   }
+  if (!isDraftReadyForConfirm(draft)) {
+    redirect("/reservation");
+  }
+
+  return <BookingForm draft={draft} />;
+}
+
+function BookingForm({ draft }: { draft: ReservationDraft }) {
+  const router = useRouter();
+  const [submissionToken] = useState(createSubmissionToken);
+  const [state, action, pending] = useActionState(async (previous: ActionState, data: FormData) => {
+    const result = await submitBooking(previous, data);
+    if (result.ok && result.bookingNumber) {
+      sessionStorage.setItem("satojay-last-booking-number", result.bookingNumber);
+      router.push("/reservation/thanks");
+    }
+    return result;
+  }, initialState);
 
   return (
     <main className="page-shell" id={scrapeIds.confirm.page}>
@@ -71,7 +66,7 @@ export function ReservationConfirmClient() {
                 <ArrowLeft size={18} aria-hidden />
                 戻る
               </button>
-              <button className="button" disabled={pending || !submissionToken} id={scrapeIds.confirm.submitButton} type="submit">
+              <button className="button" disabled={pending} id={scrapeIds.confirm.submitButton} type="submit">
                 <Send size={18} aria-hidden />
                 {pending ? "送信中" : "送信する"}
               </button>
